@@ -1,0 +1,1926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PayWise - Australian Salary Calculator</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        * {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        }
+        
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        
+        .card-hover {
+            transition: all 0.3s ease;
+        }
+        
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 24px rgba(0,0,0,0.1);
+        }
+        
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // Tax calculation utilities
+        const TAX_BRACKETS_2025 = [
+            { min: 0, max: 18200, rate: 0, base: 0 },
+            { min: 18201, max: 45000, rate: 0.16, base: 0 },
+            { min: 45001, max: 135000, rate: 0.30, base: 4288 },
+            { min: 135001, max: 190000, rate: 0.37, base: 31288 },
+            { min: 190001, max: Infinity, rate: 0.45, base: 51638 }
+        ];
+
+        const MEDICARE_LEVY = 0.02;
+        const SUPER_RATE = 0.12; // Updated to 12% for 2025
+
+        const calculateTax = (income) => {
+            for (let bracket of TAX_BRACKETS_2025) {
+                if (income <= bracket.max) {
+                    return bracket.base + (income - bracket.min) * bracket.rate;
+                }
+            }
+            return 0;
+        };
+
+        const calculateNetPay = (grossAnnual, options = {}) => {
+            const includeSuper = options.includeSuper || false;
+            const hecsDebt = options.hecsDebt || 0;
+            const bonus = options.bonus || 0;
+            
+            // Calculate tax on base salary
+            const tax = calculateTax(grossAnnual);
+            const medicare = grossAnnual * MEDICARE_LEVY;
+            const hecsRepayment = hecsDebt > 0 ? calculateHECS(grossAnnual) : 0;
+            const super_contrib = includeSuper ? grossAnnual * SUPER_RATE : 0;
+            
+            // Calculate bonus tax separately (taxed at marginal rate)
+            let bonusAfterTax = 0;
+            if (bonus > 0) {
+                const taxWithBonus = calculateTax(grossAnnual + bonus);
+                const bonusTax = taxWithBonus - tax;
+                const bonusMedicare = bonus * MEDICARE_LEVY;
+                bonusAfterTax = bonus - bonusTax - bonusMedicare;
+            }
+            
+            const netAnnual = grossAnnual - tax - medicare - hecsRepayment + bonusAfterTax;
+            
+            return {
+                grossAnnual,
+                tax,
+                medicare,
+                hecsRepayment,
+                bonus,
+                bonusAfterTax,
+                super: super_contrib,
+                netAnnual,
+                netMonthly: netAnnual / 12,
+                netFortnightly: netAnnual / 26,
+                netWeekly: netAnnual / 52
+            };
+        };
+
+        const calculateHECS = (income) => {
+            if (income < 54435) return 0;
+            if (income < 62851) return income * 0.01;
+            if (income < 66621) return income * 0.02;
+            if (income < 70618) return income * 0.025;
+            if (income < 74856) return income * 0.03;
+            if (income < 79346) return income * 0.035;
+            if (income < 84100) return income * 0.04;
+            if (income < 89132) return income * 0.045;
+            if (income < 94454) return income * 0.05;
+            if (income < 100081) return income * 0.055;
+            if (income < 106027) return income * 0.06;
+            if (income < 112308) return income * 0.065;
+            if (income < 118941) return income * 0.07;
+            if (income < 125943) return income * 0.075;
+            if (income < 133332) return income * 0.08;
+            if (income < 141127) return income * 0.085;
+            if (income < 149349) return income * 0.09;
+            if (income < 158021) return income * 0.095;
+            return income * 0.10;
+        };
+
+        // Main App Component
+        const App = () => {
+            const [activeTab, setActiveTab] = useState('basic');
+            
+            return (
+                <div className="min-h-screen">
+                    {/* Header */}
+                    <header className="bg-white border-b border-gray-200">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                            <div className="flex items-center justify-between h-16">
+                                <div className="flex items-center">
+                                    <div className="flex-shrink-0">
+                                        <h1 className="text-2xl font-bold text-gray-900">PayWise</h1>
+                                        <p className="text-xs text-gray-500">Australian Salary Intelligence</p>
+                                    </div>
+                                </div>
+                                <div className="flex items-center space-x-4">
+                                    <button className="text-gray-600 hover:text-gray-900 text-sm font-medium">
+                                        About
+                                    </button>
+                                    <button className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700">
+                                        Sign Up
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Navigation Tabs */}
+                    <div className="bg-white border-b border-gray-200">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                            <nav className="flex space-x-8 overflow-x-auto">
+                                {[
+                                    { id: 'basic', label: 'Pay Calculator', icon: '💰' },
+                                    { id: 'redundancy', label: 'Redundancy', icon: '📋' },
+                                    { id: 'sacrifice', label: 'Salary Sacrifice', icon: '💡' },
+                                    { id: 'raise', label: 'Raise Impact', icon: '📈' },
+                                    { id: 'compare', label: 'Compare Offers', icon: '⚖️' },
+                                    { id: 'childcare', label: 'Childcare Subsidy', icon: '👶' },
+                                ].map(tab => (
+                                    <button
+                                        key={tab.id}
+                                        onClick={() => setActiveTab(tab.id)}
+                                        className={`py-4 px-1 border-b-2 font-medium text-sm whitespace-nowrap ${
+                                            activeTab === tab.id
+                                                ? 'border-indigo-600 text-indigo-600'
+                                                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                                        }`}
+                                    >
+                                        <span className="mr-2">{tab.icon}</span>
+                                        {tab.label}
+                                    </button>
+                                ))}
+                            </nav>
+                        </div>
+                    </div>
+
+                    {/* Main Content */}
+                    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                        {activeTab === 'basic' && <BasicCalculator />}
+                        {activeTab === 'redundancy' && <RedundancyCalculator />}
+                        {activeTab === 'sacrifice' && <SalarySacrifice />}
+                        {activeTab === 'raise' && <RaiseImpact />}
+                        {activeTab === 'compare' && <CompareOffers />}
+                        {activeTab === 'childcare' && <ChildcareSubsidy />}
+                    </main>
+                </div>
+            );
+        };
+
+        // Basic Calculator Component
+        const BasicCalculator = () => {
+            const [salary, setSalary] = useState('75000');
+            const [payFrequency, setPayFrequency] = useState('annual');
+            const [includesSuper, setIncludesSuper] = useState(false);
+            const [bonusPay, setBonusPay] = useState('0');
+            const [hasHECS, setHasHECS] = useState(false);
+            const [hecsDebt, setHecsDebt] = useState(0);
+            const [isPartTime, setIsPartTime] = useState(false);
+            const [hoursPerWeek, setHoursPerWeek] = useState('38');
+            const [overtimeHours, setOvertimeHours] = useState('0');
+            const [overtimeRate, setOvertimeRate] = useState('1.5');
+            const [industry, setIndustry] = useState('general');
+            const [taxYear, setTaxYear] = useState('2024-25');
+            const [yearToDate, setYearToDate] = useState(false);
+            const [expandedSections, setExpandedSections] = useState({
+                taxableIncome: true,
+                superannuation: true,
+                tax: true
+            });
+            const [result, setResult] = useState(null);
+
+            const toggleSection = (section) => {
+                setExpandedSections(prev => ({
+                    ...prev,
+                    [section]: !prev[section]
+                }));
+            };
+
+            useEffect(() => {
+                if (salary) {
+                    let annualSalary = parseFloat(salary);
+                    
+                    // Convert to annual based on frequency
+                    if (payFrequency === 'monthly') {
+                        annualSalary = annualSalary * 12;
+                    } else if (payFrequency === 'fortnightly') {
+                        annualSalary = annualSalary * 26;
+                    } else if (payFrequency === 'weekly') {
+                        annualSalary = annualSalary * 52;
+                    } else if (payFrequency === 'hourly') {
+                        const weeklyHours = parseFloat(hoursPerWeek) || 38;
+                        annualSalary = annualSalary * weeklyHours * 52;
+                    }
+                    
+                    // If salary includes super, extract it first
+                    if (includesSuper) {
+                        annualSalary = annualSalary / (1 + SUPER_RATE);
+                    }
+                    
+                    // Calculate part-time adjustment
+                    if (isPartTime && payFrequency !== 'hourly') {
+                        const weeklyHours = parseFloat(hoursPerWeek) || 38;
+                        annualSalary = annualSalary * (weeklyHours / 38);
+                    }
+                    
+                    // Add overtime
+                    const overtime = parseFloat(overtimeHours) || 0;
+                    const rate = parseFloat(overtimeRate) || 1.5;
+                    if (overtime > 0) {
+                        const hourlyRate = annualSalary / 52 / (parseFloat(hoursPerWeek) || 38);
+                        const overtimeAnnual = hourlyRate * rate * overtime * 52;
+                        annualSalary += overtimeAnnual;
+                    }
+                    
+                    const bonus = parseFloat(bonusPay) || 0;
+                    const hecsAmount = hasHECS ? parseFloat(hecsDebt) || 0 : 0;
+                    
+                    setResult(calculateNetPay(annualSalary, { hecsDebt: hecsAmount, bonus }));
+                }
+            }, [salary, payFrequency, includesSuper, bonusPay, hasHECS, hecsDebt, isPartTime, hoursPerWeek, overtimeHours, overtimeRate]);
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* Input Card */}
+                    <div className="lg:col-span-1">
+                        <div className="bg-white rounded-2xl shadow-sm p-6 card-hover">
+                            <h2 className="text-xl font-semibold text-gray-900 mb-6">Income Details</h2>
+                            
+                            <div className="space-y-5">
+                                {/* Pay Frequency */}
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Pay Frequency
+                                    </label>
+                                    <select
+                                        value={payFrequency}
+                                        onChange={(e) => setPayFrequency(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                    >
+                                        <option value="annual">Annually</option>
+                                        <option value="monthly">Monthly</option>
+                                        <option value="fortnightly">Fortnightly</option>
+                                        <option value="weekly">Weekly</option>
+                                        <option value="hourly">Hourly</option>
+                                    </select>
+                                </div>
+
+                                {/* Salary Input */}
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        {payFrequency === 'annual' ? 'Annual Salary' : 
+                                         payFrequency === 'monthly' ? 'Monthly Salary' :
+                                         payFrequency === 'fortnightly' ? 'Fortnightly Salary' :
+                                         payFrequency === 'weekly' ? 'Weekly Salary' : 'Hourly Rate'}
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={salary}
+                                            onChange={(e) => setSalary(e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                            placeholder="75,000"
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Part-time Hours */}
+                                {payFrequency === 'hourly' && (
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                                            Hours per Week
+                                        </label>
+                                        <input
+                                            type="number"
+                                            value={hoursPerWeek}
+                                            onChange={(e) => setHoursPerWeek(e.target.value)}
+                                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                            placeholder="38"
+                                        />
+                                    </div>
+                                )}
+
+                                {/* Toggles Section */}
+                                <div className="pt-2 space-y-3">
+                                    {/* Includes Super Toggle */}
+                                    <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                        <div>
+                                            <label className="text-sm font-medium text-gray-700">Salary includes Super</label>
+                                            <p className="text-xs text-gray-500">Super is part of package</p>
+                                        </div>
+                                        <button
+                                            onClick={() => setIncludesSuper(!includesSuper)}
+                                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                                                includesSuper ? 'bg-indigo-600' : 'bg-gray-300'
+                                            }`}
+                                        >
+                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                                includesSuper ? 'translate-x-6' : 'translate-x-1'
+                                            }`} />
+                                        </button>
+                                    </div>
+
+                                    {/* Part-time Toggle */}
+                                    <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                        <div>
+                                            <label className="text-sm font-medium text-gray-700">Part-time / Pro-rata</label>
+                                            <p className="text-xs text-gray-500">Less than 38 hours/week</p>
+                                        </div>
+                                        <button
+                                            onClick={() => setIsPartTime(!isPartTime)}
+                                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                                                isPartTime ? 'bg-indigo-600' : 'bg-gray-300'
+                                            }`}
+                                        >
+                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                                isPartTime ? 'translate-x-6' : 'translate-x-1'
+                                            }`} />
+                                        </button>
+                                    </div>
+
+                                    {/* Part-time hours input */}
+                                    {isPartTime && payFrequency !== 'hourly' && (
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">
+                                                Hours per Week
+                                            </label>
+                                            <input
+                                                type="number"
+                                                value={hoursPerWeek}
+                                                onChange={(e) => setHoursPerWeek(e.target.value)}
+                                                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                                placeholder="30"
+                                            />
+                                        </div>
+                                    )}
+
+                                    {/* HECS Toggle */}
+                                    <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                        <div>
+                                            <label className="text-sm font-medium text-gray-700">Student Loan</label>
+                                            <p className="text-xs text-gray-500">HECS/HELP repayments</p>
+                                        </div>
+                                        <button
+                                            onClick={() => setHasHECS(!hasHECS)}
+                                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
+                                                hasHECS ? 'bg-indigo-600' : 'bg-gray-300'
+                                            }`}
+                                        >
+                                            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                                hasHECS ? 'translate-x-6' : 'translate-x-1'
+                                            }`} />
+                                        </button>
+                                    </div>
+
+                                    {/* HECS Debt Input */}
+                                    {hasHECS && (
+                                        <div>
+                                            <label className="block text-sm font-medium text-gray-700 mb-2">
+                                                HECS Debt
+                                            </label>
+                                            <div className="relative">
+                                                <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                                <input
+                                                    type="number"
+                                                    value={hecsDebt}
+                                                    onChange={(e) => setHecsDebt(parseFloat(e.target.value) || 0)}
+                                                    className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                                    placeholder="30,000"
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
+                                {/* Extra Settings - Bonus & Overtime */}
+                                <div className="pt-4 border-t border-gray-200">
+                                    <h3 className="text-sm font-semibold text-gray-700 mb-3">Extra Income</h3>
+                                    
+                                    {/* Bonus Pay */}
+                                    <div className="mb-3">
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                                            Annual Bonus
+                                        </label>
+                                        <div className="relative">
+                                            <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                            <input
+                                                type="number"
+                                                value={bonusPay}
+                                                onChange={(e) => setBonusPay(e.target.value)}
+                                                className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                                placeholder="0"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* Overtime */}
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                                            Overtime (hours/week)
+                                        </label>
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <input
+                                                type="number"
+                                                value={overtimeHours}
+                                                onChange={(e) => setOvertimeHours(e.target.value)}
+                                                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                                placeholder="Hours"
+                                            />
+                                            <select
+                                                value={overtimeRate}
+                                                onChange={(e) => setOvertimeRate(e.target.value)}
+                                                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                            >
+                                                <option value="1.5">1.5x</option>
+                                                <option value="2">2x</option>
+                                                <option value="2.5">2.5x</option>
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="pt-4">
+                                    <div className="bg-indigo-50 rounded-lg p-4">
+                                        <p className="text-sm text-indigo-800">
+                                            💡 <span className="font-medium">2024-25 rates:</span> Calculations use current ATO tax brackets including Stage 3 tax cuts
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Results Cards */}
+                    <div className="lg:col-span-2">
+                        {result && (
+                            <div className="space-y-6">
+                                {/* Tax Year Selector & Actions */}
+                                <div className="flex items-center justify-between">
+                                    <div className="w-48">
+                                        <label className="block text-xs font-medium text-gray-600 mb-2">Tax Year</label>
+                                        <select
+                                            value={taxYear}
+                                            onChange={(e) => setTaxYear(e.target.value)}
+                                            className="w-full px-4 py-3 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white"
+                                        >
+                                            <option value="2024-25">2024-25</option>
+                                            <option value="2023-24">2023-24</option>
+                                            <option value="2022-23">2022-23</option>
+                                            <option value="2021-22">2021-22</option>
+                                            <option value="2020-21">2020-21</option>
+                                            <option value="2019-20">2019-20</option>
+                                        </select>
+                                    </div>
+                                    <div className="flex gap-3">
+                                        <button className="px-5 py-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 flex items-center gap-2 transition-colors">
+                                            <span>📥</span> Download
+                                        </button>
+                                        <button className="px-5 py-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 flex items-center gap-2 transition-colors">
+                                            <span>🔗</span> Share
+                                        </button>
+                                        <button className="px-5 py-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 flex items-center gap-2 transition-colors">
+                                            <span>🖨️</span> Print
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Main Pay Table */}
+                                <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+                                    {/* Header with Take-Home Pay */}
+                                    <div className="bg-gradient-to-br from-indigo-500 to-indigo-600 px-8 py-10">
+                                        <h3 className="text-white text-xl font-semibold mb-6">Your Take-Home Pay</h3>
+                                        <div className="grid grid-cols-4 gap-8">
+                                            <div>
+                                                <p className="text-indigo-200 text-sm font-medium mb-2">Weekly</p>
+                                                <p className="text-white text-3xl font-bold">${result.netWeekly.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                            </div>
+                                            <div>
+                                                <p className="text-indigo-200 text-sm font-medium mb-2">Fortnightly</p>
+                                                <p className="text-white text-3xl font-bold">${result.netFortnightly.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                            </div>
+                                            <div>
+                                                <p className="text-indigo-200 text-sm font-medium mb-2">Monthly</p>
+                                                <p className="text-white text-3xl font-bold">${result.netMonthly.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                            </div>
+                                            <div>
+                                                <p className="text-indigo-200 text-sm font-medium mb-2">Annually</p>
+                                                <p className="text-white text-3xl font-bold">${result.netAnnual.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Expandable Breakdown Table */}
+                                    <div className="divide-y divide-gray-100">
+                                        {/* Taxable Income Row */}
+                                        <div className="bg-white hover:bg-gray-50 transition-colors">
+                                            <button
+                                                onClick={() => toggleSection('taxableIncome')}
+                                                className="w-full px-8 py-5 flex items-center"
+                                            >
+                                                <div className="flex items-center gap-3 w-56">
+                                                    <div className="w-3 h-3 rounded-full bg-green-500 flex-shrink-0"></div>
+                                                    <span className="font-semibold text-gray-900">Taxable Income</span>
+                                                </div>
+                                                <div className="flex-1 grid grid-cols-4 gap-4 text-right">
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual / 52).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual / 26).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual / 12).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${result.grossAnnual.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                </div>
+                                                <span className="text-gray-400 ml-4 w-6 text-center">{expandedSections.taxableIncome ? '▼' : '▶'}</span>
+                                            </button>
+                                        </div>
+
+                                        {/* Superannuation Row */}
+                                        <div className="bg-white hover:bg-gray-50 transition-colors">
+                                            <button
+                                                onClick={() => toggleSection('superannuation')}
+                                                className="w-full px-8 py-5 flex items-center"
+                                            >
+                                                <div className="flex items-center gap-3 w-56">
+                                                    <div className="w-3 h-3 rounded-full bg-blue-500 flex-shrink-0"></div>
+                                                    <span className="font-semibold text-gray-900">Superannuation</span>
+                                                </div>
+                                                <div className="flex-1 grid grid-cols-4 gap-4 text-right">
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual * SUPER_RATE / 52).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual * SUPER_RATE / 26).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual * SUPER_RATE / 12).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${(result.grossAnnual * SUPER_RATE).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                </div>
+                                                <span className="text-gray-400 ml-4 w-6 text-center">{expandedSections.superannuation ? '▼' : '▶'}</span>
+                                            </button>
+                                        </div>
+
+                                        {/* Tax Row */}
+                                        <div className="bg-white">
+                                            <button
+                                                onClick={() => toggleSection('tax')}
+                                                className="w-full px-8 py-5 flex items-center hover:bg-gray-50 transition-colors"
+                                            >
+                                                <div className="flex items-center gap-3 w-56">
+                                                    <div className="w-3 h-3 rounded-full bg-orange-500 flex-shrink-0"></div>
+                                                    <span className="font-semibold text-gray-900">Tax</span>
+                                                </div>
+                                                <div className="flex-1 grid grid-cols-4 gap-4 text-right">
+                                                    <span className="font-semibold text-gray-900">${((result.tax + result.medicare + result.hecsRepayment) / 52).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${((result.tax + result.medicare + result.hecsRepayment) / 26).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${((result.tax + result.medicare + result.hecsRepayment) / 12).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                    <span className="font-semibold text-gray-900">${(result.tax + result.medicare + result.hecsRepayment).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                </div>
+                                                <span className="text-gray-400 ml-4 w-6 text-center">{expandedSections.tax ? '▼' : '▶'}</span>
+                                            </button>
+                                            
+                                            {/* Tax Breakdown - Expandable */}
+                                            {expandedSections.tax && (
+                                                <div className="bg-gray-50 border-l-4 border-orange-500 py-4">
+                                                    <div className="space-y-1">
+                                                        {/* Income Tax */}
+                                                        <div className="px-8 py-3 flex items-center">
+                                                            <div className="flex items-center gap-3 w-56 pl-12">
+                                                                <div className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0"></div>
+                                                                <span className="text-sm text-gray-700">Income tax</span>
+                                                            </div>
+                                                            <div className="flex-1 grid grid-cols-4 gap-4 text-right text-sm text-gray-700">
+                                                                <span>${(result.tax / 52).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                <span>${(result.tax / 26).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                <span>${(result.tax / 12).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                <span>${result.tax.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                            </div>
+                                                            <div className="w-6 ml-4"></div>
+                                                        </div>
+                                                        {/* Medicare */}
+                                                        <div className="px-8 py-3 flex items-center">
+                                                            <div className="flex items-center gap-3 w-56 pl-12">
+                                                                <div className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0"></div>
+                                                                <span className="text-sm text-gray-700">Medicare Levy (2%)</span>
+                                                            </div>
+                                                            <div className="flex-1 grid grid-cols-4 gap-4 text-right text-sm text-gray-700">
+                                                                <span>${(result.medicare / 52).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                <span>${(result.medicare / 26).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                <span>${(result.medicare / 12).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                <span>${result.medicare.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                            </div>
+                                                            <div className="w-6 ml-4"></div>
+                                                        </div>
+                                                        {/* HECS if applicable */}
+                                                        {result.hecsRepayment > 0 && (
+                                                            <div className="px-8 py-3 flex items-center">
+                                                                <div className="flex items-center gap-3 w-56 pl-12">
+                                                                    <div className="w-2 h-2 rounded-full bg-orange-400 flex-shrink-0"></div>
+                                                                    <span className="text-sm text-gray-700">HECS/HELP</span>
+                                                                </div>
+                                                                <div className="flex-1 grid grid-cols-4 gap-4 text-right text-sm text-gray-700">
+                                                                    <span>${(result.hecsRepayment / 52).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                    <span>${(result.hecsRepayment / 26).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                    <span>${(result.hecsRepayment / 12).toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                    <span>${result.hecsRepayment.toLocaleString('en-AU', {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                                                                </div>
+                                                                <div className="w-6 ml-4"></div>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Year-to-Date Toggle */}
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <div className="flex items-center justify-between">
+                                        <div>
+                                            <h4 className="font-semibold text-gray-900 text-lg">Year-To-Date Calculator</h4>
+                                            <p className="text-sm text-gray-600 mt-1">Calculate total pay for this financial year</p>
+                                        </div>
+                                        <button
+                                            onClick={() => setYearToDate(!yearToDate)}
+                                            className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
+                                                yearToDate ? 'bg-indigo-600' : 'bg-gray-300'
+                                            }`}
+                                        >
+                                            <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                                                yearToDate ? 'translate-x-6' : 'translate-x-1'
+                                            }`} />
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {/* Informational Notes */}
+                                <div className="bg-gray-50 rounded-2xl p-6 space-y-4">
+                                    <p className="text-sm text-gray-700 leading-relaxed">
+                                        <span className="font-semibold">Superannuation</span> is paid by your employer into your fund in addition to your wage.
+                                    </p>
+                                    <p className="text-sm text-gray-700 leading-relaxed">
+                                        Your <span className="font-semibold">Adjusted Taxable Income</span> is ${result.grossAnnual.toLocaleString('en-AU', {maximumFractionDigits: 0})}.
+                                    </p>
+                                    {result.grossAnnual > 97000 && (
+                                        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                                            <p className="text-sm text-amber-800 leading-relaxed">
+                                                ⚠️ You may be liable to a Medicare surcharge of ${((result.grossAnnual - 97000) * 0.01).toLocaleString('en-AU', {maximumFractionDigits: 0})} per year if you do not have suitable private health insurance. This is based on an adjusted taxable income of ${result.grossAnnual.toLocaleString('en-AU', {maximumFractionDigits: 0})}.
+                                            </p>
+                                        </div>
+                                    )}
+                                    <p className="text-xs text-gray-500 italic pt-2">
+                                        This calculator is an estimate based on {taxYear} tax rates and thresholds. Results should not be relied upon for financial decisions.
+                                    </p>
+                                </div>
+
+                                {/* Quick Stats */}
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm text-gray-600 mb-2">Effective Tax Rate</p>
+                                        <p className="text-4xl font-bold text-gray-900">{((result.tax + result.medicare + result.hecsRepayment) / result.grossAnnual * 100).toFixed(1)}%</p>
+                                    </div>
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm text-gray-600 mb-2">Take-Home Rate</p>
+                                        <p className="text-4xl font-bold text-green-600">{(result.netAnnual / result.grossAnnual * 100).toFixed(1)}%</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // Redundancy Calculator Component
+        const RedundancyCalculator = () => {
+            const [yearsService, setYearsService] = useState('5');
+            const [salary, setSalary] = useState('75000');
+            const [payFrequency, setPayFrequency] = useState('annual');
+            const [age, setAge] = useState('35');
+            const [hasContract, setHasContract] = useState(false);
+            const [result, setResult] = useState(null);
+
+            const calculateRedundancy = () => {
+                const years = parseFloat(yearsService);
+                const salaryInput = parseFloat(salary);
+                const personAge = parseInt(age);
+
+                // Convert to weekly salary based on frequency
+                let weeklySalary;
+                if (payFrequency === 'annual') {
+                    weeklySalary = salaryInput / 52;
+                } else if (payFrequency === 'monthly') {
+                    weeklySalary = salaryInput * 12 / 52;
+                } else {
+                    weeklySalary = salaryInput;
+                }
+
+                // Modern Award calculation: 4 weeks per year of service
+                const baseEntitlement = weeklySalary * 4 * years;
+                
+                // Additional entitlements
+                const noticePayWeeks = years >= 5 ? 4 : years >= 3 ? 3 : years >= 1 ? 2 : 1;
+                const noticePay = weeklySalary * noticePayWeeks;
+                
+                // Long service leave (if applicable - typically after 7-10 years)
+                const longServiceWeeks = years >= 10 ? years * 0.8667 : 0;
+                const longServiceLeave = weeklySalary * longServiceWeeks;
+                
+                // Annual leave (average 4 weeks accrued)
+                const annualLeave = weeklySalary * 4;
+                
+                const totalPayout = baseEntitlement + noticePay + longServiceLeave + annualLeave;
+                
+                // Tax-free component calculation (updated for 2025)
+                const taxFreeComponent = Math.min(12157 + (6078 * years), totalPayout);
+                const taxableComponent = Math.max(0, totalPayout - taxFreeComponent);
+                const estimatedTax = taxableComponent * 0.32; // Rough estimate
+                const netPayout = totalPayout - estimatedTax;
+
+                setResult({
+                    baseEntitlement,
+                    noticePay,
+                    longServiceLeave,
+                    annualLeave,
+                    totalPayout,
+                    taxFreeComponent,
+                    taxableComponent,
+                    estimatedTax,
+                    netPayout,
+                    weeklySalary
+                });
+            };
+
+            useEffect(() => {
+                if (yearsService && salary) {
+                    calculateRedundancy();
+                }
+            }, [yearsService, salary, payFrequency, age, hasContract]);
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* Input Card */}
+                    <div className="lg:col-span-1">
+                        <div className="bg-white rounded-2xl shadow-sm p-6 card-hover">
+                            <h2 className="text-xl font-semibold text-gray-900 mb-6">Redundancy Details</h2>
+                            
+                            <div className="space-y-5">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Years of Service
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={yearsService}
+                                        onChange={(e) => setYearsService(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        placeholder="5"
+                                        step="0.1"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Pay Frequency
+                                    </label>
+                                    <select
+                                        value={payFrequency}
+                                        onChange={(e) => setPayFrequency(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                    >
+                                        <option value="annual">Annual</option>
+                                        <option value="monthly">Monthly</option>
+                                        <option value="weekly">Weekly</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        {payFrequency === 'annual' ? 'Annual Salary' : payFrequency === 'monthly' ? 'Monthly Salary' : 'Weekly Salary'}
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={salary}
+                                            onChange={(e) => setSalary(e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                            placeholder={payFrequency === 'annual' ? '75,000' : payFrequency === 'monthly' ? '6,250' : '1,442'}
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Your Age
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={age}
+                                        onChange={(e) => setAge(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        placeholder="35"
+                                    />
+                                </div>
+
+                                <div className="flex items-center">
+                                    <input
+                                        type="checkbox"
+                                        checked={hasContract}
+                                        onChange={(e) => setHasContract(e.target.checked)}
+                                        className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded"
+                                    />
+                                    <label className="ml-2 block text-sm text-gray-700">
+                                        I have an employment contract
+                                    </label>
+                                </div>
+
+                                <div className="pt-4">
+                                    <div className="bg-amber-50 rounded-lg p-4">
+                                        <p className="text-sm text-amber-800">
+                                            ⚠️ This is an estimate based on the National Employment Standards (NES). Always check your enterprise agreement, modern award, or employment contract.
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Results */}
+                    <div className="lg:col-span-2">
+                        {result && (
+                            <div className="space-y-6">
+                                {/* Main Payout Card */}
+                                <div className="bg-gradient-to-br from-green-500 to-emerald-600 rounded-2xl p-8 text-white card-hover">
+                                    <p className="text-green-100 text-sm font-medium mb-2">Estimated Net Payout</p>
+                                    <p className="text-5xl font-bold mb-4">${result.netPayout.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                    <p className="text-green-100 text-sm">Based on {yearsService} years of service at ${result.weeklySalary.toLocaleString('en-AU', {maximumFractionDigits: 0})}/week</p>
+                                </div>
+
+                                {/* Breakdown Card */}
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Payout Breakdown</h3>
+                                    <div className="space-y-3">
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <div>
+                                                <span className="text-gray-900 font-medium">Redundancy Pay</span>
+                                                <p className="text-xs text-gray-500">4 weeks × {yearsService} years</p>
+                                            </div>
+                                            <span className="font-semibold text-gray-900">${result.baseEntitlement.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <div>
+                                                <span className="text-gray-900 font-medium">Notice Period Pay</span>
+                                                <p className="text-xs text-gray-500">{(result.noticePay / result.weeklySalary).toFixed(0)} weeks</p>
+                                            </div>
+                                            <span className="font-semibold text-gray-900">${result.noticePay.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        {result.longServiceLeave > 0 && (
+                                            <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                                <div>
+                                                    <span className="text-gray-900 font-medium">Long Service Leave</span>
+                                                    <p className="text-xs text-gray-500">{(result.longServiceLeave / result.weeklySalary).toFixed(1)} weeks accrued</p>
+                                                </div>
+                                                <span className="font-semibold text-gray-900">${result.longServiceLeave.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                            </div>
+                                        )}
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <div>
+                                                <span className="text-gray-900 font-medium">Annual Leave</span>
+                                                <p className="text-xs text-gray-500">Approx. 4 weeks accrued</p>
+                                            </div>
+                                            <span className="font-semibold text-gray-900">${result.annualLeave.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pt-2">
+                                            <span className="text-gray-900 font-semibold">Total Before Tax</span>
+                                            <span className="font-bold text-gray-900 text-lg">${result.totalPayout.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Tax Treatment */}
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Tax Treatment</h3>
+                                    <div className="space-y-3">
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-600">Tax-Free Component</span>
+                                            <span className="font-semibold text-green-600">${result.taxFreeComponent.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-gray-600">Taxable Component</span>
+                                            <span className="font-semibold text-gray-900">${result.taxableComponent.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <span className="text-gray-600">Estimated Tax</span>
+                                            <span className="font-semibold text-red-600">-${result.estimatedTax.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pt-2">
+                                            <span className="text-gray-900 font-semibold">Final Net Payout</span>
+                                            <span className="font-bold text-green-600 text-xl">${result.netPayout.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Next Steps */}
+                                <div className="bg-blue-50 rounded-2xl p-6 border border-blue-100">
+                                    <h4 className="font-semibold text-blue-900 mb-3">💼 What to do next</h4>
+                                    <ul className="space-y-2 text-sm text-blue-800">
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Check your employment contract and enterprise agreement for additional entitlements</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Request a written redundancy package offer from your employer</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Contact Fair Work Ombudsman (13 13 94) for free advice</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Consider speaking with a financial adviser about managing your payout tax-effectively</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // Salary Sacrifice Component
+        const SalarySacrifice = () => {
+            const [salary, setSalary] = useState('85000');
+            const [sacrificeAmount, setSacrificeAmount] = useState('10000');
+            const [result, setResult] = useState(null);
+
+            useEffect(() => {
+                if (salary && sacrificeAmount) {
+                    const grossAnnual = parseFloat(salary);
+                    const sacrifice = parseFloat(sacrificeAmount);
+                    
+                    const beforeSacrifice = calculateNetPay(grossAnnual);
+                    const afterSacrifice = calculateNetPay(grossAnnual - sacrifice);
+                    
+                    // Super contribution from salary sacrifice
+                    const superContribution = sacrifice * 0.85; // 15% contributions tax
+                    const savings = beforeSacrifice.netAnnual - afterSacrifice.netAnnual;
+                    const effectiveSavings = superContribution - savings;
+
+                    setResult({
+                        beforeSacrifice,
+                        afterSacrifice,
+                        superContribution,
+                        savings,
+                        effectiveSavings
+                    });
+                }
+            }, [salary, sacrificeAmount]);
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-1">
+                        <div className="bg-white rounded-2xl shadow-sm p-6 card-hover">
+                            <h2 className="text-xl font-semibold text-gray-900 mb-6">Salary Sacrifice</h2>
+                            
+                            <div className="space-y-5">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Current Salary
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={salary}
+                                            onChange={(e) => setSalary(e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Sacrifice Amount (annually)
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={sacrificeAmount}
+                                            onChange={(e) => setSacrificeAmount(e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        />
+                                    </div>
+                                    <p className="mt-2 text-xs text-gray-500">
+                                        Concessional cap: $30,000 annually (2024-25)
+                                    </p>
+                                </div>
+
+                                <div className="pt-4">
+                                    <div className="bg-purple-50 rounded-lg p-4">
+                                        <p className="text-sm text-purple-800">
+                                            💜 Salary sacrificing into super is taxed at 15% instead of your marginal rate. Employer super is now 12% (2025).
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="lg:col-span-2">
+                        {result && (
+                            <div className="space-y-6">
+                                <div className="bg-gradient-to-br from-purple-500 to-pink-600 rounded-2xl p-8 text-white card-hover">
+                                    <p className="text-purple-100 text-sm font-medium mb-2">You'll save</p>
+                                    <p className="text-5xl font-bold mb-4">${result.effectiveSavings.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                    <p className="text-purple-100 text-sm">in tax annually by salary sacrificing ${parseFloat(sacrificeAmount).toLocaleString('en-AU')}</p>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <h4 className="text-sm font-medium text-gray-600 mb-4">Before Sacrifice</h4>
+                                        <p className="text-3xl font-bold text-gray-900 mb-2">${result.beforeSacrifice.netAnnual.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                        <p className="text-sm text-gray-500">Take-home pay</p>
+                                    </div>
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <h4 className="text-sm font-medium text-gray-600 mb-4">After Sacrifice</h4>
+                                        <p className="text-3xl font-bold text-gray-900 mb-2">${result.afterSacrifice.netAnnual.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                        <p className="text-sm text-gray-500">Take-home pay</p>
+                                    </div>
+                                </div>
+
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h3 className="text-lg font-semibold text-gray-900 mb-4">The Breakdown</h3>
+                                    <div className="space-y-3">
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <span className="text-gray-600">Super contribution (after 15% tax)</span>
+                                            <span className="font-semibold text-green-600">+${result.superContribution.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <span className="text-gray-600">Reduction in take-home pay</span>
+                                            <span className="font-semibold text-red-600">-${result.savings.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pt-2">
+                                            <span className="text-gray-900 font-semibold">Net benefit</span>
+                                            <span className="font-bold text-green-600 text-lg">${result.effectiveSavings.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="bg-green-50 rounded-2xl p-6 border border-green-100">
+                                    <h4 className="font-semibold text-green-900 mb-3">🎯 Smart Move</h4>
+                                    <p className="text-sm text-green-800 mb-3">
+                                        By sacrificing ${parseFloat(sacrificeAmount).toLocaleString('en-AU')}, you're essentially getting ${result.effectiveSavings.toLocaleString('en-AU')} 
+                                        "free money" in your super that would have gone to the ATO instead.
+                                    </p>
+                                    <p className="text-sm text-green-800">
+                                        Your super will grow to approximately <span className="font-semibold">${(result.superContribution * 30 * 1.07 ** 30).toLocaleString('en-AU', {maximumFractionDigits: 0})}</span> by retirement 
+                                        (assuming 7% annual returns over 30 years).
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // Raise Impact Component
+        const RaiseImpact = () => {
+            const [currentSalary, setCurrentSalary] = useState('75000');
+            const [raiseAmount, setRaiseAmount] = useState('5000');
+            const [raiseType, setRaiseType] = useState('amount');
+            const [result, setResult] = useState(null);
+
+            useEffect(() => {
+                if (currentSalary && raiseAmount) {
+                    const current = parseFloat(currentSalary);
+                    let newSalary;
+                    
+                    if (raiseType === 'amount') {
+                        newSalary = current + parseFloat(raiseAmount);
+                    } else {
+                        newSalary = current * (1 + parseFloat(raiseAmount) / 100);
+                    }
+
+                    const beforeRaise = calculateNetPay(current);
+                    const afterRaise = calculateNetPay(newSalary);
+                    
+                    const grossIncrease = newSalary - current;
+                    const netIncrease = afterRaise.netAnnual - beforeRaise.netAnnual;
+                    const taxOnRaise = grossIncrease - netIncrease;
+                    const takeHomePercentage = (netIncrease / grossIncrease) * 100;
+
+                    setResult({
+                        beforeRaise,
+                        afterRaise,
+                        newSalary,
+                        grossIncrease,
+                        netIncrease,
+                        taxOnRaise,
+                        takeHomePercentage
+                    });
+                }
+            }, [currentSalary, raiseAmount, raiseType]);
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div className="lg:col-span-1">
+                        <div className="bg-white rounded-2xl shadow-sm p-6 card-hover">
+                            <h2 className="text-xl font-semibold text-gray-900 mb-6">Raise Calculator</h2>
+                            
+                            <div className="space-y-5">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Current Salary
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={currentSalary}
+                                            onChange={(e) => setCurrentSalary(e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Raise Type
+                                    </label>
+                                    <div className="flex gap-2">
+                                        <button
+                                            onClick={() => setRaiseType('amount')}
+                                            className={`flex-1 px-4 py-2 rounded-lg font-medium text-sm ${
+                                                raiseType === 'amount'
+                                                    ? 'bg-indigo-600 text-white'
+                                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                            }`}
+                                        >
+                                            Dollar Amount
+                                        </button>
+                                        <button
+                                            onClick={() => setRaiseType('percentage')}
+                                            className={`flex-1 px-4 py-2 rounded-lg font-medium text-sm ${
+                                                raiseType === 'percentage'
+                                                    ? 'bg-indigo-600 text-white'
+                                                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                                            }`}
+                                        >
+                                            Percentage
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        {raiseType === 'amount' ? 'Raise Amount' : 'Raise Percentage'}
+                                    </label>
+                                    <div className="relative">
+                                        {raiseType === 'amount' ? (
+                                            <>
+                                                <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                                <input
+                                                    type="number"
+                                                    value={raiseAmount}
+                                                    onChange={(e) => setRaiseAmount(e.target.value)}
+                                                    className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                                />
+                                            </>
+                                        ) : (
+                                            <>
+                                                <input
+                                                    type="number"
+                                                    value={raiseAmount}
+                                                    onChange={(e) => setRaiseAmount(e.target.value)}
+                                                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                                    step="0.1"
+                                                />
+                                                <span className="absolute right-3 top-3 text-gray-500">%</span>
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="pt-4">
+                                    <div className="bg-blue-50 rounded-lg p-4">
+                                        <p className="text-sm text-blue-800">
+                                            📊 See exactly how much of your raise you'll actually take home after tax
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="lg:col-span-2">
+                        {result && (
+                            <div className="space-y-6">
+                                <div className="bg-gradient-to-br from-blue-500 to-cyan-600 rounded-2xl p-8 text-white card-hover">
+                                    <p className="text-blue-100 text-sm font-medium mb-2">You'll actually take home</p>
+                                    <p className="text-5xl font-bold mb-4">${result.netIncrease.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                    <p className="text-blue-100 text-sm">That's {result.takeHomePercentage.toFixed(1)}% of your ${result.grossIncrease.toLocaleString('en-AU')} raise</p>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm font-medium text-gray-600 mb-2">Gross Raise</p>
+                                        <p className="text-2xl font-bold text-gray-900">${result.grossIncrease.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                    </div>
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm font-medium text-gray-600 mb-2">Tax on Raise</p>
+                                        <p className="text-2xl font-bold text-red-600">-${result.taxOnRaise.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                    </div>
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm font-medium text-gray-600 mb-2">Net Increase</p>
+                                        <p className="text-2xl font-bold text-green-600">${result.netIncrease.toLocaleString('en-AU', {maximumFractionDigits: 0})}</p>
+                                    </div>
+                                </div>
+
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Before vs After</h3>
+                                    <div className="space-y-4">
+                                        <div>
+                                            <div className="flex justify-between text-sm mb-2">
+                                                <span className="text-gray-600">Current take-home (monthly)</span>
+                                                <span className="font-semibold text-gray-900">${result.beforeRaise.netMonthly.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                            </div>
+                                            <div className="w-full bg-gray-200 rounded-full h-3">
+                                                <div className="bg-gray-500 h-3 rounded-full transition-all duration-500" style={{width: `${(result.beforeRaise.netMonthly / result.afterRaise.netMonthly) * 100}%`}}></div>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="flex justify-between text-sm mb-2">
+                                                <span className="text-gray-600">New take-home (monthly)</span>
+                                                <span className="font-semibold text-green-600">${result.afterRaise.netMonthly.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                            </div>
+                                            <div className="w-full bg-gray-200 rounded-full h-3">
+                                                <div className="bg-green-500 h-3 rounded-full transition-all duration-500" style={{width: '100%'}}></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="bg-amber-50 rounded-2xl p-6 border border-amber-100">
+                                    <h4 className="font-semibold text-amber-900 mb-3">💰 Monthly Impact</h4>
+                                    <p className="text-sm text-amber-800 mb-2">
+                                        Your monthly take-home will increase by <span className="font-semibold">${(result.netIncrease / 12).toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                    </p>
+                                    <p className="text-sm text-amber-800">
+                                        That's an extra <span className="font-semibold">${(result.netIncrease / 52).toLocaleString('en-AU', {maximumFractionDigits: 0})}</span> per week 
+                                        or <span className="font-semibold">${(result.netIncrease / 26).toLocaleString('en-AU', {maximumFractionDigits: 0})}</span> per fortnight.
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // Childcare Subsidy Component
+
+        // Compare Offers Component
+        const CompareOffers = () => {
+            const [offer1, setOffer1] = useState({
+                title: 'Current Job',
+                salary: '75000',
+                super: '12',
+                bonus: '0',
+                commute: '0'
+            });
+            const [offer2, setOffer2] = useState({
+                title: 'New Opportunity',
+                salary: '85000',
+                super: '12',
+                bonus: '5000',
+                commute: '0'
+            });
+            const [includeCommute, setIncludeCommute] = useState(false);
+            const [results, setResults] = useState(null);
+
+            useEffect(() => {
+                const salary1 = parseFloat(offer1.salary);
+                const salary2 = parseFloat(offer2.salary);
+                const bonus1 = parseFloat(offer1.bonus) || 0;
+                const bonus2 = parseFloat(offer2.bonus) || 0;
+                
+                // Calculate net pay for base salary
+                const calc1 = calculateNetPay(salary1);
+                const calc2 = calculateNetPay(salary2);
+                
+                // Calculate tax on bonus (bonus is taxed at marginal rate)
+                const bonus1AfterTax = bonus1 > 0 ? bonus1 - (calculateTax(salary1 + bonus1) - calculateTax(salary1)) - (bonus1 * MEDICARE_LEVY) : 0;
+                const bonus2AfterTax = bonus2 > 0 ? bonus2 - (calculateTax(salary2 + bonus2) - calculateTax(salary2)) - (bonus2 * MEDICARE_LEVY) : 0;
+                
+                // Calculate super contributions
+                const super1 = salary1 * (parseFloat(offer1.super) / 100);
+                const super2 = salary2 * (parseFloat(offer2.super) / 100);
+                
+                // Calculate total take-home (net salary + net bonus)
+                const totalTakeHome1 = calc1.netAnnual + bonus1AfterTax;
+                const totalTakeHome2 = calc2.netAnnual + bonus2AfterTax;
+                
+                // Commute cost estimation (only if enabled)
+                const commuteCost1 = includeCommute ? parseFloat(offer1.commute) * 2 * 0.85 * 230 : 0;
+                const commuteCost2 = includeCommute ? parseFloat(offer2.commute) * 2 * 0.85 * 230 : 0;
+                
+                // Total package value (take-home + super - commute costs if enabled)
+                const totalValue1 = totalTakeHome1 + super1 - commuteCost1;
+                const totalValue2 = totalTakeHome2 + super2 - commuteCost2;
+                
+                const difference = totalValue2 - totalValue1;
+
+                setResults({
+                    offer1: { 
+                        ...calc1, 
+                        bonus: bonus1,
+                        bonusAfterTax: bonus1AfterTax,
+                        super: super1,
+                        totalTakeHome: totalTakeHome1,
+                        commuteCost: commuteCost1,
+                        totalValue: totalValue1
+                    },
+                    offer2: { 
+                        ...calc2,
+                        bonus: bonus2,
+                        bonusAfterTax: bonus2AfterTax,
+                        super: super2,
+                        totalTakeHome: totalTakeHome2,
+                        commuteCost: commuteCost2,
+                        totalValue: totalValue2
+                    },
+                    difference: difference,
+                    differencePercent: (difference / totalValue1) * 100
+                });
+            }, [offer1, offer2, includeCommute]);
+
+            const updateOffer = (offerNum, field, value) => {
+                if (offerNum === 1) {
+                    setOffer1({ ...offer1, [field]: value });
+                } else {
+                    setOffer2({ ...offer2, [field]: value });
+                }
+            };
+
+            return (
+                <div className="space-y-6">
+                    {/* Commute Toggle */}
+                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <h4 className="font-semibold text-gray-900">Include Commute Costs</h4>
+                                <p className="text-sm text-gray-600 mt-1">Factor in daily travel expenses (for car commuters)</p>
+                            </div>
+                            <button
+                                onClick={() => setIncludeCommute(!includeCommute)}
+                                className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
+                                    includeCommute ? 'bg-indigo-600' : 'bg-gray-300'
+                                }`}
+                            >
+                                <span className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                                    includeCommute ? 'translate-x-6' : 'translate-x-1'
+                                }`} />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {/* Offer 1 */}
+                        <div className="bg-white rounded-2xl shadow-sm p-6">
+                            <input
+                                type="text"
+                                value={offer1.title}
+                                onChange={(e) => updateOffer(1, 'title', e.target.value)}
+                                className="text-xl font-semibold text-gray-900 mb-6 w-full border-none focus:ring-0 px-0"
+                            />
+                            
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">Base Salary</label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={offer1.salary}
+                                            onChange={(e) => updateOffer(1, 'salary', e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Super %
+                                    </label>
+                                    <div className="relative">
+                                        <input
+                                            type="number"
+                                            value={offer1.super}
+                                            onChange={(e) => updateOffer(1, 'super', e.target.value)}
+                                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                            step="0.5"
+                                        />
+                                        <span className="absolute right-3 top-3 text-gray-500">%</span>
+                                    </div>
+                                    <p className="mt-1 text-xs text-gray-500">Standard is 12% (2025)</p>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">Annual Bonus</label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={offer1.bonus}
+                                            onChange={(e) => updateOffer(1, 'bonus', e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                    </div>
+                                </div>
+                                {includeCommute && (
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">Daily Commute (km)</label>
+                                        <input
+                                            type="number"
+                                            value={offer1.commute}
+                                            onChange={(e) => updateOffer(1, 'commute', e.target.value)}
+                                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                        <p className="mt-1 text-xs text-gray-500">One-way distance (ATO: $0.85/km)</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Offer 2 */}
+                        <div className="bg-white rounded-2xl shadow-sm p-6">
+                            <input
+                                type="text"
+                                value={offer2.title}
+                                onChange={(e) => updateOffer(2, 'title', e.target.value)}
+                                className="text-xl font-semibold text-gray-900 mb-6 w-full border-none focus:ring-0 px-0"
+                            />
+                            
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">Base Salary</label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={offer2.salary}
+                                            onChange={(e) => updateOffer(2, 'salary', e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                    </div>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">Super %</label>
+                                    <div className="relative">
+                                        <input
+                                            type="number"
+                                            value={offer2.super}
+                                            onChange={(e) => updateOffer(2, 'super', e.target.value)}
+                                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                            step="0.5"
+                                        />
+                                        <span className="absolute right-3 top-3 text-gray-500">%</span>
+                                    </div>
+                                    <p className="mt-1 text-xs text-gray-500">Standard is 12% (2025)</p>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">Annual Bonus</label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={offer2.bonus}
+                                            onChange={(e) => updateOffer(2, 'bonus', e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                    </div>
+                                </div>
+                                {includeCommute && (
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">Daily Commute (km)</label>
+                                        <input
+                                            type="number"
+                                            value={offer2.commute}
+                                            onChange={(e) => updateOffer(2, 'commute', e.target.value)}
+                                            className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
+                                        />
+                                        <p className="mt-1 text-xs text-gray-500">One-way distance (ATO: $0.85/km)</p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Comparison Results */}
+                    {results && (
+                        <div className="space-y-6">
+                            <div className={`rounded-2xl p-8 text-white card-hover ${
+                                Math.abs(results.difference) > 1000
+                                    ? results.difference > 0 
+                                        ? 'bg-gradient-to-br from-green-500 to-emerald-600' 
+                                        : 'bg-gradient-to-br from-red-500 to-rose-600'
+                                    : 'bg-gradient-to-br from-gray-500 to-gray-600'
+                            }`}>
+                                <p className="text-white/80 text-sm font-medium mb-2">
+                                    {Math.abs(results.difference) < 1000 
+                                        ? 'Offers are very similar' 
+                                        : results.difference > 0 
+                                            ? `${offer2.title} is better by` 
+                                            : `${offer1.title} is better by`
+                                    }
+                                </p>
+                                <p className="text-5xl font-bold mb-4">
+                                    {Math.abs(results.difference) < 1000 
+                                        ? '~' 
+                                        : `$${Math.abs(results.difference).toLocaleString('en-AU', {maximumFractionDigits: 0})}`
+                                    }
+                                </p>
+                                <p className="text-white/80 text-sm">
+                                    {Math.abs(results.difference) >= 1000 
+                                        ? `${Math.abs(results.differencePercent).toFixed(1)}% better annually (after tax${includeCommute ? ', super & commute' : ' & super'})` 
+                                        : 'Less than $1,000 difference annually'
+                                    }
+                                </p>
+                            </div>
+
+                            <div className="bg-white rounded-2xl shadow-sm p-6">
+                                <h3 className="text-lg font-semibold text-gray-900 mb-6">Detailed Comparison</h3>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full">
+                                        <thead>
+                                            <tr className="border-b border-gray-200">
+                                                <th className="text-left py-3 px-4 text-sm font-medium text-gray-600">Metric</th>
+                                                <th className="text-right py-3 px-4 text-sm font-medium text-gray-600">{offer1.title}</th>
+                                                <th className="text-right py-3 px-4 text-sm font-medium text-gray-600">{offer2.title}</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr className="border-b border-gray-100">
+                                                <td className="py-3 px-4 text-sm text-gray-600">Base salary (gross)</td>
+                                                <td className="py-3 px-4 text-sm text-gray-900 text-right">${parseFloat(offer1.salary).toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                <td className="py-3 px-4 text-sm text-gray-900 text-right">${parseFloat(offer2.salary).toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                            </tr>
+                                            <tr className="border-b border-gray-100">
+                                                <td className="py-3 px-4 text-sm text-gray-600">Take-home (base only)</td>
+                                                <td className="py-3 px-4 text-sm font-semibold text-right">${results.offer1.netAnnual.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                <td className="py-3 px-4 text-sm font-semibold text-right">${results.offer2.netAnnual.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                            </tr>
+                                            {(results.offer1.bonus > 0 || results.offer2.bonus > 0) && (
+                                                <tr className="border-b border-gray-100">
+                                                    <td className="py-3 px-4 text-sm text-gray-600">Bonus (after tax)</td>
+                                                    <td className="py-3 px-4 text-sm font-semibold text-right text-green-600">
+                                                        {results.offer1.bonus > 0 ? `+$${results.offer1.bonusAfterTax.toLocaleString('en-AU', {maximumFractionDigits: 0})}` : '-'}
+                                                    </td>
+                                                    <td className="py-3 px-4 text-sm font-semibold text-right text-green-600">
+                                                        {results.offer2.bonus > 0 ? `+$${results.offer2.bonusAfterTax.toLocaleString('en-AU', {maximumFractionDigits: 0})}` : '-'}
+                                                    </td>
+                                                </tr>
+                                            )}
+                                            <tr className="border-b border-gray-100">
+                                                <td className="py-3 px-4 text-sm text-gray-600">Total take-home</td>
+                                                <td className="py-3 px-4 text-sm font-bold text-right">${results.offer1.totalTakeHome.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                <td className="py-3 px-4 text-sm font-bold text-right">${results.offer2.totalTakeHome.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                            </tr>
+                                            <tr className="border-b border-gray-100">
+                                                <td className="py-3 px-4 text-sm text-gray-600">Superannuation</td>
+                                                <td className="py-3 px-4 text-sm font-semibold text-right text-blue-600">+${results.offer1.super.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                <td className="py-3 px-4 text-sm font-semibold text-right text-blue-600">+${results.offer2.super.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                            </tr>
+                                            {includeCommute && (
+                                                <tr className="border-b border-gray-100">
+                                                    <td className="py-3 px-4 text-sm text-gray-600">Commute cost (annual)</td>
+                                                    <td className="py-3 px-4 text-sm font-semibold text-right text-red-600">-${results.offer1.commuteCost.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                    <td className="py-3 px-4 text-sm font-semibold text-right text-red-600">-${results.offer2.commuteCost.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                </tr>
+                                            )}
+                                            <tr className="bg-gray-50">
+                                                <td className="py-4 px-4 text-sm font-semibold text-gray-900">Total Package Value</td>
+                                                <td className="py-4 px-4 text-xl font-bold text-right">${results.offer1.totalValue.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                                <td className="py-4 px-4 text-xl font-bold text-right">${results.offer2.totalValue.toLocaleString('en-AU', {maximumFractionDigits: 0})}</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            {/* Monthly Breakdown */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h4 className="text-sm font-medium text-gray-600 mb-3">{offer1.title} - Monthly</h4>
+                                    <p className="text-3xl font-bold text-gray-900 mb-1">
+                                        ${(results.offer1.totalTakeHome / 12).toLocaleString('en-AU', {maximumFractionDigits: 0})}
+                                    </p>
+                                    <p className="text-xs text-gray-500">After tax, including bonus</p>
+                                </div>
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h4 className="text-sm font-medium text-gray-600 mb-3">{offer2.title} - Monthly</h4>
+                                    <p className="text-3xl font-bold text-gray-900 mb-1">
+                                        ${(results.offer2.totalTakeHome / 12).toLocaleString('en-AU', {maximumFractionDigits: 0})}
+                                    </p>
+                                    <p className="text-xs text-gray-500">After tax, including bonus</p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        // Childcare Subsidy Calculator Component
+        const ChildcareSubsidy = () => {
+            const [familyIncome, setFamilyIncome] = useState('120000');
+            const [numChildren, setNumChildren] = useState('1');
+            const [childAges, setChildAges] = useState(['3']);
+            const [hoursPerWeek, setHoursPerWeek] = useState('40');
+            const [careType, setCareType] = useState('centre');
+            const [activityHours, setActivityHours] = useState('40');
+            const [result, setResult] = useState(null);
+
+            // Childcare subsidy rates based on Australian Government 2024-25
+            const calculateSubsidy = () => {
+                const income = parseFloat(familyIncome);
+                const hours = parseFloat(hoursPerWeek);
+                const activity = parseFloat(activityHours);
+                const children = parseInt(numChildren);
+
+                // Subsidy percentage based on income
+                let subsidyPercent = 0;
+                if (income <= 80000) {
+                    subsidyPercent = 90;
+                } else if (income <= 530000) {
+                    subsidyPercent = 90 - ((income - 80000) / 5000);
+                    subsidyPercent = Math.max(0, subsidyPercent);
+                } else {
+                    subsidyPercent = 0;
+                }
+
+                // Hourly rate caps (2024-25)
+                const hourlyCap = careType === 'centre' ? 14.19 : careType === 'family' ? 13.73 : 12.74;
+                
+                // Calculate maximum hours (lesser of work hours or care hours)
+                const maxHours = Math.min(hours, activity);
+                
+                // Calculate subsidy per week
+                const subsidyPerWeek = (hourlyCap * subsidyPercent / 100) * maxHours;
+                const subsidyPerYear = subsidyPerWeek * 52;
+                const subsidyPerFortnight = subsidyPerWeek * 2;
+
+                // Estimate out of pocket (assuming $12/hour average)
+                const avgCostPerWeek = 12 * maxHours;
+                const outOfPocketWeek = avgCostPerWeek - subsidyPerWeek;
+                const outOfPocketYear = outOfPocketWeek * 52;
+
+                setResult({
+                    subsidyPercent: subsidyPercent.toFixed(1),
+                    subsidyPerWeek,
+                    subsidyPerFortnight,
+                    subsidyPerYear,
+                    hourlyCap,
+                    maxHours,
+                    outOfPocketWeek,
+                    outOfPocketYear
+                });
+            };
+
+            useEffect(() => {
+                if (familyIncome && hoursPerWeek && activityHours) {
+                    calculateSubsidy();
+                }
+            }, [familyIncome, numChildren, hoursPerWeek, careType, activityHours]);
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    {/* Input Card */}
+                    <div className="lg:col-span-1">
+                        <div className="bg-white rounded-2xl shadow-sm p-6 card-hover">
+                            <h2 className="text-xl font-semibold text-gray-900 mb-6">Childcare Details</h2>
+                            
+                            <div className="space-y-5">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Combined Family Income
+                                    </label>
+                                    <div className="relative">
+                                        <span className="absolute left-3 top-3 text-gray-500">$</span>
+                                        <input
+                                            type="number"
+                                            value={familyIncome}
+                                            onChange={(e) => setFamilyIncome(e.target.value)}
+                                            className="w-full pl-8 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                            placeholder="120,000"
+                                        />
+                                    </div>
+                                    <p className="text-xs text-gray-500 mt-1">Annual combined income before tax</p>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Number of Children in Care
+                                    </label>
+                                    <select
+                                        value={numChildren}
+                                        onChange={(e) => setNumChildren(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                    >
+                                        <option value="1">1 child</option>
+                                        <option value="2">2 children</option>
+                                        <option value="3">3 children</option>
+                                        <option value="4">4+ children</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Type of Care
+                                    </label>
+                                    <select
+                                        value={careType}
+                                        onChange={(e) => setCareType(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                    >
+                                        <option value="centre">Long Day Care / Centre-based</option>
+                                        <option value="family">Family Day Care</option>
+                                        <option value="outside">Outside School Hours Care</option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Hours in Care (per week)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={hoursPerWeek}
+                                        onChange={(e) => setHoursPerWeek(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        placeholder="40"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                                        Activity Hours (work/study)
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={activityHours}
+                                        onChange={(e) => setActivityHours(e.target.value)}
+                                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                                        placeholder="40"
+                                    />
+                                    <p className="text-xs text-gray-500 mt-1">Combined hours you and your partner work or study</p>
+                                </div>
+
+                                <div className="pt-4">
+                                    <div className="bg-blue-50 rounded-lg p-4">
+                                        <p className="text-sm text-blue-800">
+                                            💡 <span className="font-medium">Activity Test:</span> You can claim subsidy for hours you work, train, study or volunteer
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Results */}
+                    <div className="lg:col-span-2">
+                        {result && (
+                            <div className="space-y-6">
+                                {/* Main Subsidy Card */}
+                                <div className="bg-gradient-to-br from-purple-500 to-pink-600 rounded-2xl p-8 text-white card-hover">
+                                    <p className="text-purple-100 text-sm font-medium mb-2">Your Estimated Subsidy</p>
+                                    <p className="text-5xl font-bold mb-4">${result.subsidyPerWeek.toLocaleString('en-AU', {maximumFractionDigits: 2})}</p>
+                                    <p className="text-purple-100 text-sm">per week ({result.subsidyPercent}% subsidy rate)</p>
+                                </div>
+
+                                {/* Breakdown Cards */}
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm font-medium text-gray-600 mb-2">Fortnightly</p>
+                                        <p className="text-2xl font-bold text-gray-900">${result.subsidyPerFortnight.toLocaleString('en-AU', {maximumFractionDigits: 2})}</p>
+                                    </div>
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm font-medium text-gray-600 mb-2">Monthly</p>
+                                        <p className="text-2xl font-bold text-gray-900">${(result.subsidyPerYear / 12).toLocaleString('en-AU', {maximumFractionDigits: 2})}</p>
+                                    </div>
+                                    <div className="bg-white rounded-2xl shadow-sm p-6">
+                                        <p className="text-sm font-medium text-gray-600 mb-2">Annually</p>
+                                        <p className="text-2xl font-bold text-gray-900">${result.subsidyPerYear.toLocaleString('en-AU', {maximumFractionDigits: 2})}</p>
+                                    </div>
+                                </div>
+
+                                {/* Details Card */}
+                                <div className="bg-white rounded-2xl shadow-sm p-6">
+                                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Subsidy Breakdown</h3>
+                                    <div className="space-y-3">
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <span className="text-gray-600">Subsidy Rate</span>
+                                            <span className="font-semibold text-gray-900">{result.subsidyPercent}%</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <span className="text-gray-600">Hourly Rate Cap</span>
+                                            <span className="font-semibold text-gray-900">${result.hourlyCap.toLocaleString('en-AU', {minimumFractionDigits: 2})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <span className="text-gray-600">Approved Hours per Week</span>
+                                            <span className="font-semibold text-gray-900">{result.maxHours} hours</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pb-3 border-b border-gray-100">
+                                            <div>
+                                                <span className="text-gray-600">Est. Out-of-Pocket (weekly)</span>
+                                                <p className="text-xs text-gray-500">Based on $12/hour average</p>
+                                            </div>
+                                            <span className="font-semibold text-orange-600">${result.outOfPocketWeek.toLocaleString('en-AU', {maximumFractionDigits: 2})}</span>
+                                        </div>
+                                        <div className="flex justify-between items-center pt-2">
+                                            <span className="text-gray-900 font-semibold">Est. Annual Out-of-Pocket</span>
+                                            <span className="font-bold text-orange-600 text-lg">${result.outOfPocketYear.toLocaleString('en-AU', {maximumFractionDigits: 0})}</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Info Cards */}
+                                <div className="bg-blue-50 rounded-2xl p-6 border border-blue-100">
+                                    <h4 className="font-semibold text-blue-900 mb-3">📋 How it works</h4>
+                                    <ul className="space-y-2 text-sm text-blue-800">
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Subsidy percentage reduces as family income increases above $80,000</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>The government pays the subsidy directly to your childcare provider</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>You only pay the gap between the fee and the subsidy</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Activity test applies - hours of care based on your work/study hours</span>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                <div className="bg-amber-50 rounded-2xl p-6 border border-amber-100">
+                                    <h4 className="font-semibold text-amber-900 mb-3">⚠️ Important Notes</h4>
+                                    <ul className="space-y-2 text-sm text-amber-800">
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>This is an estimate only - actual subsidy depends on your circumstances</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>You must meet the activity test to qualify for subsidy</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Apply through myGov and link to Services Australia</span>
+                                        </li>
+                                        <li className="flex items-start">
+                                            <span className="mr-2">•</span>
+                                            <span>Subsidy is paid directly to your childcare provider</span>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        // Render App
+        ReactDOM.render(<App />, document.getElementById('root'));
+    </script>
+</body>
+</html>
